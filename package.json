@@ -1,0 +1,62 @@
+{
+  "name": "blood-pda",
+  "version": "0.1.0",
+  "description": "One import makes Solana PDAs and token addresses in @solana/web3.js many times faster. Written in Blood, runs as WebAssembly.",
+  "keywords": [
+    "solana",
+    "pda",
+    "web3.js",
+    "program-derived-address",
+    "associated-token-account",
+    "ed25519",
+    "wasm",
+    "webassembly",
+    "blood",
+    "fast"
+  ],
+  "license": "MIT",
+  "author": "echohtp",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/echohtp/blood-pda.git"
+  },
+  "homepage": "https://echohtp.github.io/blood-pda/",
+  "bugs": "https://github.com/echohtp/blood-pda/issues",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY.md"
+  ],
+  "sideEffects": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/blood-pda.test.mjs",
+    "bench": "node bench/bench.mjs",
+    "site": "node scripts/site.mjs && node scripts/art.mjs"
+  },
+  "peerDependencies": {
+    "@solana/web3.js": "^1.70.0"
+  },
+  "devDependencies": {
+    "@coral-xyz/anchor": "^0.32.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "esbuild": "^0.28.2"
+  }
+}

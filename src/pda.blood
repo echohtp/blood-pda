@@ -1,0 +1,329 @@
+/// Solana program-derived addresses: SHA-256 of the seeds, retried until the hash is not a point on Ed25519.
+///
+/// Two things make this quick. The seeds come before the byte that changes, so their full blocks are hashed once. And
+/// the curve check needs only "is this a square?", which a Jacobi symbol answers without a 255-bit power. Its running
+/// time depends on the input, which is fine here: addresses and seeds are public. Do not use it on secrets.
+namespace pda
+
+const LOW: u64 = 0x3fff_ffff
+const FOLD: u64 = 622592 // 2^270 mod p = 19 * 2^15
+const MARKER: str = "ProgramDerivedAddress"
+/// Most seed bytes: Solana allows 16 seeds of 32 bytes.
+pub const MAX_SEEDS: u64 = 512
+
+pub const OFF: u32 = 0
+pub const ON: u32 = 1
+/// The symbol was not found in the steps allowed. Not known to happen. The caller must decide another way.
+pub const UNKNOWN: u32 = 2
+
+// ---- numbers mod 2^255 - 19, nine limbs of 30 bits, below 2^255 + 2^20 ----
+
+/// Carries, then folds everything above 2^255 back in.
+@inline(always)
+@overflow(wrap)
+priv fn settle(mut t: [u64; 9]) {
+    let pass: u64 = 0
+    while pass < 2 {
+        let up: u64 = 0
+        let i: u64 = 0
+        while i < 8 {
+            let v: u64 = t[i] + up
+            t[i] = v & LOW
+            up = v >> 30
+            i += 1
+        }
+        let top: u64 = t[8] + up
+        t[8] = top & 0x7fff
+        t[0] += (top >> 15) * 19
+        pass += 1
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn multiply(a: [u64; 9], b: [u64; 9]) -> [u64; 9] {
+    let wide: [u64; 18] = [0; 18]
+    let up: u64 = 0
+    let k: u64 = 0
+    while k < 17 {
+        // nine products of 60 bits fit in 64; the carry is kept apart until the sum is split
+        let sum: u64 = 0
+        let i: u64 = if k > 8 { k - 8 } else { 0 }
+        let last: u64 = if k < 8 { k } else { 8 }
+        while i <= last {
+            sum += a[i] * b[k - i]
+            i += 1
+        }
+        let low: u64 = (sum & LOW) + (up & LOW)
+        wide[k] = low & LOW
+        up = (sum >> 30) + (up >> 30) + (low >> 30)
+        k += 1
+    }
+    wide[17] = up
+    let t: [u64; 9] = [0; 9]
+    k = 0
+    while k < 9 {
+        t[k] = wide[k] + wide[k + 9] * FOLD
+        k += 1
+    }
+    settle(mut t)
+    t
+}
+
+/// Is `x` (not 0 mod p) a square mod p? The Jacobi symbol by "posdivsteps", as in libsecp256k1's jacobi32.
+@overflow(wrap)
+priv fn square(x: [u64; 9]) -> u32 {
+    let f: [u64; 9] = [0; 9]
+    let g: [u64; 9] = [0; 9]
+    let n: u64 = 0
+    while n < 9 {
+        f[n] = tables.PRIME[n].to_u64()
+        g[n] = x[n]
+        n += 1
+    }
+    let size: u64 = 9
+    let eta: i32 = -1
+    let sign: u32 = 0
+    let round: u64 = 0
+    while round < 50 {
+        // thirty steps on the lowest 32 bits, collected in (u v / q r)
+        let u: u32 = 1
+        let v: u32 = 0
+        let q: u32 = 0
+        let r: u32 = 1
+        let a: u32 = ((f[0] + (f[1] << 30)) & 0xffff_ffff).to_u32()
+        let b: u32 = ((g[0] + (g[1] << 30)) & 0xffff_ffff).to_u32()
+        let left: u32 = 30
+        while true {
+            let zeros: u32 = (b | (0xffff_ffffu32 << left)).trailing_zeros()
+            b = b >> zeros
+            u = u << zeros
+            v = v << zeros
+            eta -= zeros.to_i32()
+            left -= zeros
+            sign = sign ^ (zeros & ((a >> 1) ^ (a >> 2)))
+            if left == 0 { break }
+            if eta < 0 {
+                eta = -eta
+                sign = sign ^ ((a & b) >> 1)
+                let (a1, u1, v1) = (a, u, v)
+                a = b
+                b = a1
+                u = q
+                q = u1
+                v = r
+                r = v1
+            }
+            let most: u32 = eta.to_u32() + 1
+            let limit: u32 = if most > left { left } else { most }
+            let mask: u32 = (0xffff_ffffu32 >> (32 - limit)) & 255
+            let w: u32 = (b * tables.INVERSE[((a >> 1) & 127).to_u64()]) & mask
+            b += a * w
+            q += u * w
+            r += v * w
+        }
+        let (u6, v6, q6, r6) = (u.to_u64(), v.to_u64(), q.to_u64(), r.to_u64())
+        let cf: u64 = (u6 * f[0] + v6 * g[0]) >> 30
+        let cg: u64 = (q6 * f[0] + r6 * g[0]) >> 30
+        let rest: u64 = 0
+        let i: u64 = 1
+        while i < size {
+            let (fi, gi) = (f[i], g[i])
+            cf += u6 * fi + v6 * gi
+            cg += q6 * fi + r6 * gi
+            f[i - 1] = cf & LOW
+            g[i - 1] = cg & LOW
+            if i > 1 { rest = rest | f[i - 1] }
+            cf = cf >> 30
+            cg = cg >> 30
+            i += 1
+        }
+        f[size - 1] = cf
+        g[size - 1] = cg
+        if size > 1 { rest = rest | cf }
+        if f[0] == 1 && rest == 0 { return if sign & 1 == 0 { ON } else { OFF } }
+        if size > 2 && cf == 0 && cg == 0 { size -= 1 }
+        round += 1
+    }
+    UNKNOWN
+}
+
+/// Is this a compressed Ed25519 point, by the rules web3.js uses? y must be below p, and x = 0 has no odd form.
+@overflow(wrap)
+pub fn on_curve(point: [u8]) -> u32 {
+    let y: [u64; 9] = [0; 9]
+    let i: u64 = 0
+    while i < 32 {
+        let byte: u64 = if i == 31 { point[31].to_u64() & 127 } else { point[i].to_u64() }
+        let at: u64 = i * 8 / 30
+        let by: u64 = i * 8 - at * 30
+        let v: u64 = byte << by
+        y[at] = y[at] | (v & LOW)
+        if by > 22 { y[at + 1] = y[at + 1] | (v >> 30) }
+        i += 1
+    }
+    // y >= p, y = p - 1 and y = 1 are told apart by the lowest limb once the others are all ones or all zeros
+    let ones: bool = y[8] == 0x7fff
+    let zeros: bool = y[8] == 0
+    i = 1
+    while i < 8 {
+        ones = ones && y[i] == LOW
+        zeros = zeros && y[i] == 0
+        i += 1
+    }
+    let low: u64 = tables.PRIME[0].to_u64()
+    if ones && y[0] >= low { return OFF }
+    if (zeros && y[0] == 1) || (ones && y[0] == low - 1) { return if point[31] < 128 { ON } else { OFF } }
+
+    // x^2 = (y^2 - 1) / (d y^2 + 1), and u / v is a square exactly when u v is
+    let u: [u64; 9] = multiply(y, y)
+    let d: [u64; 9] = [0; 9]
+    i = 0
+    while i < 9 {
+        d[i] = tables.D[i].to_u64()
+        i += 1
+    }
+    let v: [u64; 9] = multiply(d, u)
+    v[0] += 1
+    i = 0
+    while i < 9 {
+        u[i] += tables.PRIME[i].to_u64()
+        i += 1
+    }
+    u[0] -= 1
+    settle(mut u)
+    square(multiply(u, v))
+}
+
+// ---- SHA-256 ----
+
+@inline(always)
+@overflow(wrap)
+priv fn turn(x: u32, n: u32) -> u32 { (x >> n) | (x << (32 - n)) }
+
+@overflow(wrap)
+priv fn hash_block(mut state: [u32; 8], text: [u8]) {
+    let w: [u32; 64] = [0; 64]
+    let i: u64 = 0
+    while i < 16 {
+        let at: u64 = i * 4
+        w[i] = (text[at].to_u32() << 24) | (text[at + 1].to_u32() << 16) | (text[at + 2].to_u32() << 8) | text[at + 3].to_u32()
+        i += 1
+    }
+    while i < 64 {
+        let (x, y) = (w[i - 15], w[i - 2])
+        w[i] = w[i - 16] + (turn(x, 7) ^ turn(x, 18) ^ (x >> 3)) + w[i - 7] + (turn(y, 17) ^ turn(y, 19) ^ (y >> 10))
+        i += 1
+    }
+    let (a, b, c, d) = (state[0], state[1], state[2], state[3])
+    let (e, f, g, h) = (state[4], state[5], state[6], state[7])
+    i = 0
+    while i < 64 {
+        let t: u32 = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ ((e ^ 0xffff_ffff) & g)) + tables.K[i] + w[i]
+        let s: u32 = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
+        h = g
+        g = f
+        f = e
+        e = d + t
+        d = c
+        c = b
+        b = a
+        a = t + s
+        i += 1
+    }
+    state[0] += a
+    state[1] += b
+    state[2] += c
+    state[3] += d
+    state[4] += e
+    state[5] += f
+    state[6] += g
+    state[7] += h
+}
+
+// ---- addresses ----
+
+/// Hashes seeds, an optional bump, the program and the marker, for `bump` = `first` down to 1 until the hash is off the
+/// curve. Writes the address and returns the bump, 0 if there is none, or 256 if a check was undecided.
+@overflow(wrap)
+priv fn search(seeds: [u8], program: [u8], mut out: [u8], bumped: bool) -> u32 {
+    let text: [u8; 640] = [0; 640]
+    let n: u64 = 0
+    while n < seeds.len {
+        text[n] = seeds[n]
+        n += 1
+    }
+    let place: u64 = n
+    if bumped { n += 1 }
+    let i: u64 = 0
+    while i < 32 {
+        text[n + i] = program[i]
+        i += 1
+    }
+    n += 32
+    i = 0
+    while i < MARKER.len() {
+        text[n + i] = MARKER.byte(i)
+        i += 1
+    }
+    n += MARKER.len()
+    text[n] = 128
+    let blocks: u64 = (n + 9 + 63) / 64
+    let bits: u64 = n * 8
+    text[blocks * 64 - 1] = (bits & 255).to_u8()
+    text[blocks * 64 - 2] = (bits >> 8).to_u8()
+
+    let start: [u32; 8] = [0; 8]
+    i = 0
+    while i < 8 {
+        start[i] = tables.START[i]
+        i += 1
+    }
+    let fixed: u64 = place / 64
+    let b: u64 = 0
+    while b < fixed {
+        hash_block(mut start, text[b * 64..b * 64 + 64])
+        b += 1
+    }
+    let bump: u32 = if bumped { 255 } else { 1 }
+    while bump > 0 {
+        if bumped { text[place] = bump.to_u8() }
+        let state: [u32; 8] = start
+        b = fixed
+        while b < blocks {
+            hash_block(mut state, text[b * 64..b * 64 + 64])
+            b += 1
+        }
+        i = 0
+        while i < 8 {
+            out[i * 4] = (state[i] >> 24).to_u8()
+            out[i * 4 + 1] = ((state[i] >> 16) & 255).to_u8()
+            out[i * 4 + 2] = ((state[i] >> 8) & 255).to_u8()
+            out[i * 4 + 3] = (state[i] & 255).to_u8()
+            i += 1
+        }
+        let answer: u32 = on_curve(out)
+        if answer == OFF { return bump }
+        if answer == UNKNOWN { return 256 }
+        bump -= 1
+    }
+    0
+}
+
+pub fn find(seeds: [u8], program: [u8], mut out: [u8]) -> u32 { search(seeds, program, mut out, true) }
+
+/// 1 with the address in `out`, 0 if the hash is on the curve, 256 if undecided.
+pub fn create(seeds: [u8], program: [u8], mut out: [u8]) -> u32 { search(seeds, program, mut out, false) }
+
+// ---- WebAssembly exports ----
+
+@export("pda_find") pub fn pda_find(seeds: [u8], program: [u8], mut out: [u8]) -> u32 { find(seeds, program, mut out) }
+@export("pda_create") pub fn pda_create(seeds: [u8], program: [u8], mut out: [u8]) -> u32 { create(seeds, program, mut out) }
+@export("pda_on_curve") pub fn pda_on_curve(point: [u8]) -> u32 { on_curve(point) }
+
+/// Build root: calls every export so the linker keeps them.
+pub fn root() -> u32 {
+    let a: [u8; 32] = [0; 32]
+    let b: [u8; 32] = [0; 32]
+    pda_find(a[0..1], a, mut b) + pda_create(a[0..1], a, mut b) + pda_on_curve(b)
+}

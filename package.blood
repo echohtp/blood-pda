@@ -1,0 +1,8 @@
+/// Solana program-derived addresses with the same results as @solana/web3.js, built for WebAssembly.
+Package {
+    name: "blood-pda"
+    src: "src"
+    entry: "pda.root"
+    caps: []
+    ffi: Ffi { symbols: ["pda_*"] }
+}

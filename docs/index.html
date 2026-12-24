@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blood-pda: faster solana addresses, one import</title>
+<meta name="description" content="One import makes PDAs and token addresses in @solana/web3.js many times faster. No calls to change. Written in Blood, runs as WebAssembly.">
+<meta name="theme-color" content="#090909">
+<meta property="og:title" content="blood-pda: faster solana addresses, one import">
+<meta property="og:description" content="PDAs and token addresses in web3.js, many times faster. No calls to change.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://echohtp.github.io/blood-pda/">
+<meta property="og:image" content="https://echohtp.github.io/blood-pda/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/openmono-kinky-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<svg class="defs" width="0" height="0" aria-hidden="true">
+  <filter id="rough" x="-6%" y="-25%" width="112%" height="150%">
+    <feTurbulence type="fractalNoise" baseFrequency=".07 .19" numOctaves="3" seed="7"/>
+    <feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <filter id="print" x="-3%" y="-6%" width="106%" height="112%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="4" seed="11" result="edge"/>
+    <feDisplacementMap in="SourceGraphic" in2="edge" scale="10" xChannelSelector="R" yChannelSelector="G" result="shape"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".055 .4" numOctaves="3" seed="5"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -17.2" result="worn"/>
+    <feComposite in="shape" in2="worn" operator="out"/>
+  </filter>
+</svg>
+
+<a class="skip" href="#main">skip to content</a>
+<header class="wrap top">
+  <nav aria-label="page">
+    <a href="#work">watch it</a>
+    <a href="#numbers">numbers</a>
+    <a href="#add">add it</a>
+    <a href="https://github.com/echohtp/blood-pda">github ↗</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="wrap hero">
+  <h1 class="mark long">BLOOD-PDA</h1>
+  <div class="pitch">
+    <p>token addresses in solana web3.js, <b class="ink"><span data-x="node">26</span>× faster</b> on node 24, <b class="ink"><span data-x="chrome">6</span>× faster</b> in chrome.</p>
+    <p><b class="ink">one import</b>, no calls to change. spl-token and anchor speed up too.</p>
+    <p>written in blood, runs as 15 KB of webassembly.</p>
+    <p class="note">version 0.1. tested side by side with web3.js, not yet proven in production.</p>
+  </div>
+  <form class="install" aria-label="install">
+    <fieldset class="tabs">
+      <legend class="sr">package manager</legend>
+      <label><input type="radio" name="pm" value="npm i github:echohtp/blood-pda" checked><span>npm</span></label>
+      <label><input type="radio" name="pm" value="pnpm add github:echohtp/blood-pda"><span>pnpm</span></label>
+      <label><input type="radio" name="pm" value="bun add github:echohtp/blood-pda"><span>bun</span></label>
+      <label><input type="radio" name="pm" value="Install blood-pda with `npm i github:echohtp/blood-pda`. Add `import 'blood-pda'` as the first line of the file where this app starts. Change nothing else, then run the tests."><span>agent</span></label>
+    </fieldset>
+    <div class="command"><code id="command">npm i github:echohtp/blood-pda</code><button type="button" id="copy">copy</button></div>
+  </form>
+  <p class="links"><a href="https://github.com/echohtp/blood-pda">source on github ↗</a> <a href="https://blood-lang.org">the blood language ↗</a></p>
+</section>
+
+<section class="wrap work" id="work" aria-labelledby="work-h">
+  <div class="work-head">
+    <h2 id="work-h">1,000 token addresses</h2>
+    <p>one dot is one address, computed in your browser just now. a bigger dot took more tries to land off the curve. <span id="pace"></span></p>
+    <button type="button" id="play" class="again">play</button>
+  </div>
+  <div class="fields even">
+    <figure>
+      <figcaption><h3>web3.js</h3><strong id="clock-before">0 ms</strong></figcaption>
+      <canvas id="dots-before" role="img" aria-label="a block of 1,000 dots that fills slowly."></canvas>
+    </figure>
+    <figure class="ours">
+      <figcaption><h3>web3.js + blood-pda</h3><strong id="clock-after">0 ms</strong></figcaption>
+      <canvas id="dots-after" role="img" aria-label="the same 1,000 dots, filled many times sooner."></canvas>
+    </figure>
+  </div>
+  <output id="line" class="line"></output>
+</section>
+
+<section class="wrap split" id="numbers" aria-labelledby="numbers-h">
+  <div class="rail">
+    <h2 id="numbers-h">the numbers</h2>
+    <p>microseconds for one call. median of nine rounds, every result compared. shorter is better.</p>
+    <p id="machine"></p>
+    <p>newer javascript engines run web3.js's own math faster, so the gain there is smaller.</p>
+  </div>
+  <div class="content">
+    <form class="pick" aria-label="chart">
+      <fieldset class="tabs" id="jobs"><legend class="sr">function</legend></fieldset>
+    </form>
+    <p class="chart-title" id="chart-title" aria-live="polite"></p>
+    <ol class="bars" id="bars"></ol>
+    <noscript><p>the charts need javascript. the same numbers are in the <a href="https://github.com/echohtp/blood-pda#numbers">readme</a>.</p></noscript>
+  </div>
+</section>
+
+<section class="wrap split" id="add" aria-labelledby="add-h">
+  <div class="rail">
+    <h2 id="add-h">add it</h2>
+    <p>first line of the file where your app starts. everything else stays.</p>
+  </div>
+  <div class="content">
+    <pre><code><ins>import 'blood-pda'</ins>
+
+<i>// already in your app, unchanged</i>
+PublicKey.findProgramAddressSync(seeds, programId)
+getAssociatedTokenAddressSync(mint, owner)</code></pre>
+    <p>it swaps three functions on the web3.js <code>PublicKey</code> class: <code>findProgramAddressSync</code>, <code>createProgramAddressSync</code> and <code>isOnCurve</code>. spl-token, anchor and your own code all go through those.</p>
+    <p>results and errors are the same. anything unusual goes to the function web3.js came with. <code>unpatch()</code> puts everything back.</p>
+  </div>
+</section>
+
+<section class="wrap split" id="why" aria-labelledby="why-h">
+  <div class="rail"><h2 id="why-h">why it is fast</h2></div>
+  <div class="content">
+    <p>a pda is a hash that must not be a point on the ed25519 curve. about half of all hashes are, so each address takes two tries on average, and every try needs a curve check.</p>
+    <p>web3.js checks by working out the point, which takes a 252-bit power. blood-pda asks only whether a number is a square. a jacobi symbol answers that with a few hundred small steps.</p>
+  </div>
+</section>
+
+<section class="wrap split" id="limits" aria-labelledby="limits-h">
+  <div class="rail"><h2 id="limits-h">before you use it</h2></div>
+  <div class="content">
+    <dl>
+      <dt>it changes web3.js while your app runs</dt><dd>that is how nothing else has to change. if your team does not allow that, this is not for you.</dd>
+      <dt>web3.js 1.x only</dt><dd>that is 98% of web3.js downloads. <code>@solana/kit</code> works differently and is not touched.</dd>
+      <dt>one copy of web3.js</dt><dd>it speeds up the copy your app imports. for a second copy, call <code>patch(PublicKey)</code> with its class.</dd>
+      <dt>react native sees no change</dt><dd>its engine has no webassembly, so web3.js keeps its own functions. the same goes for pages whose content policy does not allow <code>wasm-unsafe-eval</code>.</dd>
+      <dt>blood itself is young</dt><dd>the language calls itself early pre-alpha. no private keys pass through this code, only public addresses and seeds.</dd>
+    </dl>
+  </div>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p class="again-cmd"><code>npm i github:echohtp/blood-pda</code></p>
+  <p>MIT. not affiliated with solana, blood or their makers. set in <a href="fonts/OpenMono-OFL.txt">OpenMono</a> and <a href="fonts/anton-OFL.txt">Anton</a>. see also <a href="https://echohtp.github.io/blood58/">blood58</a>. <a href="https://github.com/echohtp/blood-pda">github ↗</a></p>
+</footer>
+</body>
+</html>
