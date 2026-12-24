@@ -89,10 +89,10 @@ The code is in [`src/pda.blood`](src/pda.blood).
 
 - random addresses and seeds of every length, with the same bump
 - curve checks on random values and on the edge cases: numbers at and above the field prime, x = 0, the sign bit
-- the error for every kind of bad input
-- calls through spl-token and Anchor, sync and async
+- odd and bad input, with the same result or the same error
+- the async versions, and calls through spl-token and Anchor
 
-Checked with web3.js 1.70, 1.95, 1.98 and 1.99, on Node 20 to 25, Bun 1.3 and Chrome 159. Builds from Vite, webpack and esbuild ran in Chrome.
+Checked with web3.js 1.70, 1.95, 1.98 and 1.99, on Node 20.20, 22.23, 24.13 and 25.9, Bun 1.3 and Chrome 159. Builds from Vite, webpack and esbuild ran in Chrome.
 
 ## Building
 
