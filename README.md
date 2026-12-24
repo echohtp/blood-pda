@@ -9,7 +9,7 @@
 **blood-pda** makes program-derived addresses (PDAs) and token addresses in [`@solana/web3.js`](https://github.com/solana-foundation/solana-web3.js) faster: <!--node-->26× on Node 24, <!--chrome-->6× in Chrome. You add one import and change no calls. The core is written in [Blood](https://blood-lang.org) and ships as 15 KB of WebAssembly inside the package.
 
 ```sh
-npm i github:echohtp/blood-pda
+npm i blood-pda
 ```
 
 Put this on the first line of the file where your app starts:
